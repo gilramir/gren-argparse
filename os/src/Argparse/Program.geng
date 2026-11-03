@@ -7,8 +7,10 @@ module Argparse.Program exposing
     )
 
 {-| A convenience wrapper that turns a [Argparse.Parser.App](Argparse.Parser#App) into a
-ready-to-run Node program, a `main : Task Never {}`, handling the boilerplate most
-command-line tools want:
+ready-to-run native program on `os`, a `main : Task Never {}`, handling the
+boilerplate most command-line tools want. It is `gren-argparse/node`'s
+`Argparse.Program` with `Os.Env` where that has `Node`: the same runners, the
+same [Failure](#Failure)s and the same exit codes:
 
 * parse errors (unknown command, bad flags, bad arguments) are printed to
   stderr and the program exits with code `1`
@@ -37,8 +39,7 @@ This is opinionated on purpose. Programs that need a full model/update loop
 should skip this module entirely: call
 [Argparse.Parser.run](Argparse.Parser#run) inside your own `main`,
 match on each [CommandParseResult](Argparse.Parser#CommandParseResult) constructor by hand,
-and call `Node.setExitCode` yourself wherever you need it. See `examples/manual/`
-for a complete working example that exits `2` on usage errors.
+and call `Os.Env.setExitCode` yourself wherever you need it.
 
 If all you need is access to subsystem permissions (filesystem, terminal, child
 processes, …), you can use
@@ -52,9 +53,8 @@ import Argparse.Parser
 import Argparse.PrettyPrinter as PP
 import Console
 import Dict
-import Node
+import Os.Env
 import Task exposing ( Task )
-import Terminal
 
 
 {-| How a command handler signals failure. A handler returns `Task Failure {}`;
@@ -69,7 +69,7 @@ decides the non-zero behavior.
 Here is an example of using `ExitFalure` after having already printed the error
 message to stderr.
 
-    check : Node.Environment -> Cmd -> Task Argparse.Program.Failure {}
+    check : Os.Env.Environment -> Cmd -> Task Argparse.Program.Failure {}
     check env cmd =
         when cmd is
             Lint { path } ->
@@ -80,7 +80,7 @@ message to stderr.
                                 Console.write "All good.\n"
 
                             else
-                                reportProblems env.stderr problems
+                                reportProblems problems
                                     |> Task.andThen (\_ -> Task.fail Argparse.Program.ExitFailure)
                         )
 -}
@@ -95,19 +95,24 @@ type Failure
 we are attached to one, and `fallbackMaxColumns` when we are
 not (output redirected into a pipe or a file).
 
-A reported width below `minMaxColumns` is treated as bogus and ignored. This is
-not just tidiness: a terminal reporting 0 columns would send the hard splitter
-behind `Argparse.PrettyPrinter.text` into an endless loop, since a zero-width
-chunk never consumes any of the string.
+A terminal that reports 0 columns, as a pty nobody has sized does, has no
+width to go by, and gets `fallbackMaxColumns`; one narrower than
+`minMaxColumns` is taken as that wide. This is not just tidiness: a width of 0
+would send the hard splitter behind `Argparse.PrettyPrinter.text` into an
+endless loop, since a zero-width chunk never consumes any of the string.
 -}
-maxColumnsFor : Maybe Terminal.Description -> Int
+maxColumnsFor : Maybe { columns : Int, rows : Int } -> Int
 maxColumnsFor terminalConfig =
     when terminalConfig is
         Nothing ->
             fallbackMaxColumns
 
         Just { columns } ->
-            max minMaxColumns columns
+            if columns == 0 then
+                fallbackMaxColumns
+
+            else
+                max minMaxColumns columns
 
 
 {-| The width assumed when there is no terminal to ask. -}
@@ -142,24 +147,24 @@ applyFailure : Failure -> Task x {}
 applyFailure failure =
     when failure is
         ExitFailure ->
-            Node.setExitCode 1
+            Os.Env.setExitCode 1
 
         ExitMessage msg ->
             Console.writeErr (msg ++ "\n")
-                |> Task.andThen (\_ -> Node.setExitCode 1)
+                |> Task.andThen (\_ -> Os.Env.setExitCode 1)
 
         ExitValue value ->
-            Node.setExitCode value
+            Os.Env.setExitCode value
 
         ExitMessageValue { message, value } ->
             Console.writeErr (message ++ "\n")
-                |> Task.andThen (\_ -> Node.setExitCode value)
+                |> Task.andThen (\_ -> Os.Env.setExitCode value)
 
 
 {-| How to render help and errors for the terminal the program runs in: colour
-only on an interactive terminal and when `NO_COLOR` is not set
-(https://no-color.org), and wrapped to its width. `Terminal.describe` answers
-without a permission, which a package may not mint.
+only when standard output is a terminal and `NO_COLOR` is not set
+(https://no-color.org), and wrapped to its width
+(`Os.Env.standardOutputTerminal`).
 -}
 renderOptions : Task x { useColor : Bool, maxColumns : Int }
 renderOptions =
@@ -172,15 +177,15 @@ renderOptions =
             , maxColumns = maxColumnsFor terminal
             }
         )
-        Terminal.describe
-        Node.getEnvironmentVariables
+        Os.Env.standardOutputTerminal
+        Os.Env.getEnvironmentVariables
 
 
-{-| Build a `Node` program from a parser and a command handler.
+{-| Build a program from a parser and a command handler.
 
     main : Task Never {}
     main =
-        Node.getEnvironment
+        Os.Env.getEnvironment
             |> Task.andThen (\env -> Argparse.Program.run env
             { parser = MyArgparse.parser
             , onCommand =
@@ -191,16 +196,16 @@ renderOptions =
             }
             )
 
-`onCommand` receives the [Node.Environment](Node#Environment) (stdout, stderr,
-args, …) and your parsed command, and returns a `Task Failure {}`. Succeed with
+`onCommand` receives the [Os.Env.Environment](Os.Env#Environment) (the
+arguments) and your parsed command, and returns a `Task Failure {}`. Succeed with
 `{}` to exit `0`; fail the task with a [Failure](#Failure) constructor to
 choose a non-zero exit and whether to print a message — the same treatment a
 parse error gets.
 -}
 run :
-    Node.Environment
+    Os.Env.Environment
     -> { parser : Argparse.Parser.App cmd
-    , onCommand : Node.Environment -> cmd -> Task Failure {}
+    , onCommand : Os.Env.Environment -> cmd -> Task Failure {}
     }
     -> Task Never {}
 run env { parser, onCommand } =
@@ -212,36 +217,36 @@ run env { parser, onCommand } =
 
 
 {-| Like [run](#run), but with a chance to initialize subsystems and acquire
-permissions before any command runs. Use this when your command handler needs a
-`FileSystem.Permission`, a `Terminal` configuration, child-process access, and
-so on — these can only be obtained during a program's initialization phase,
+permissions before any command runs. Use this when your command handler needs an
+`Os.File.Permission`, an `Os.Process.Permission`, and so on — these can only be obtained during a program's initialization phase,
 which `run` doesn't expose.
 
-`init` is given the [Node.Environment](Node#Environment) and answers a *context*
+`init` is given the [Os.Env.Environment](Os.Env#Environment) and answers a *context*
 value of your choosing; that same value is later handed to every `onCommand`
 invocation. Acquire permissions there: the function is written in your
 application, which is where a permission may be minted.
 
-    import FileSystem
+    import Os.Error
+    import Os.File
 
     type alias Context =
-        { fs : FileSystem.Permission }
+        { fs : Os.File.Permission }
 
     main : Task Never {}
     main =
-        Node.getEnvironment
+        Os.Env.getEnvironment
             |> Task.andThen (\env -> Argparse.Program.runWithContext env
             { parser = MyArgparse.parser
             , init =
                 \_env ->
-                    FileSystem.initialize
+                    Os.File.initialize
                         |> Task.map (\fsPermission -> { fs = fsPermission })
             , onCommand =
                 \env context command ->
                     when command is
                         MyArgparse.Build { path } ->
-                            FileSystem.readFile context.fs path
-                                |> Task.mapError (\e -> Argparse.Program.ExitMessage (FileSystem.errorToString e))
+                            Os.File.readFile context.fs path
+                                |> Task.mapError (\e -> Argparse.Program.ExitMessage (Os.Error.toString e))
                                 |> Task.map (\_ -> {})
             }
             )
@@ -251,10 +256,10 @@ mapping are handled exactly as in [run](#run). The `context` is acquired up
 front.
 -}
 runWithContext :
-    Node.Environment
+    Os.Env.Environment
     -> { parser : Argparse.Parser.App cmd
-    , init : Node.Environment -> Task Never context
-    , onCommand : Node.Environment -> context -> cmd -> Task Failure {}
+    , init : Os.Env.Environment -> Task Never context
+    , onCommand : Os.Env.Environment -> context -> cmd -> Task Failure {}
     }
     -> Task Never {}
 runWithContext env { parser, init, onCommand } =
@@ -267,9 +272,9 @@ runWithContext env { parser, init, onCommand } =
                             let
                                 failWith doc =
                                     Console.writeErr (renderDoc options doc ++ "\n")
-                                        |> Task.andThen (\_ -> Node.setExitCode 1)
+                                        |> Task.andThen (\_ -> Os.Env.setExitCode 1)
                             in
-                            when Argparse.Parser.run (Array.dropFirst 2 env.args) parser is
+                            when Argparse.Parser.run (env.args) parser is
                                 Argparse.Parser.UnknownCommand name ->
                                     failWith
                                         (PP.text
@@ -292,7 +297,7 @@ runWithContext env { parser, init, onCommand } =
             )
 
 
-{-| Build a `Node` program from a *single* command, with no sub-command word —
+{-| Build a program from a *single* command, with no sub-command word —
 for tools that are just flags and arguments, like `mytool --loud World`. This
 is the [Argparse.Parser.runCommand](Argparse.Parser#runCommand) counterpart to
 [run](#run), and handles the same boilerplate (parse errors → stderr + exit 1,
@@ -300,7 +305,7 @@ is the [Argparse.Parser.runCommand](Argparse.Parser#runCommand) counterpart to
 
     main : Task Never {}
     main =
-        Node.getEnvironment
+        Os.Env.getEnvironment
             |> Task.andThen (\env -> Argparse.Program.runRoot env
             { name = "greet"
             , version = "1.0.0"
@@ -321,11 +326,11 @@ If the command needs subsystem permissions, use
 context, the same way [run](#run) relates to [runWithContext](#runWithContext).
 -}
 runRoot :
-    Node.Environment
+    Os.Env.Environment
     -> { name : String
     , version : String
     , command : Argparse.Parser.Command args flags cmd
-    , onCommand : Node.Environment -> cmd -> Task Failure {}
+    , onCommand : Os.Env.Environment -> cmd -> Task Failure {}
     }
     -> Task Never {}
 runRoot env { name, version, command, onCommand } =
@@ -341,33 +346,34 @@ runRoot env { name, version, command, onCommand } =
 {-| Like [runRoot](#runRoot), but with a chance to initialize subsystems and
 acquire permissions before the command runs — the rootless counterpart to
 [runWithContext](#runWithContext). Use it for a no-sub-command tool
-(`mytool --loud World`) whose handler still needs a `FileSystem.Permission`, a
-`Terminal` configuration, child-process access, and so on.
+(`mytool --loud World`) whose handler still needs an `Os.File.Permission`, an
+`Os.Process.Permission`, and so on.
 
-`init` is given the [Node.Environment](Node#Environment) and answers a *context*
+`init` is given the [Os.Env.Environment](Os.Env#Environment) and answers a *context*
 value of your choosing, which is later handed to `onCommand`. Acquire
 permissions there, in your application.
 
-    import FileSystem
+    import Os.Error
+    import Os.File
 
     type alias Context =
-        { fs : FileSystem.Permission }
+        { fs : Os.File.Permission }
 
     main : Task Never {}
     main =
-        Node.getEnvironment
+        Os.Env.getEnvironment
             |> Task.andThen (\env -> Argparse.Program.runRootWithContext env
             { name = "wc"
             , version = "1.0.0"
             , command = MyArgparse.countCommand
             , init =
                 \_env ->
-                    FileSystem.initialize
+                    Os.File.initialize
                         |> Task.map (\fsPermission -> { fs = fsPermission })
             , onCommand =
                 \env context (MyArgparse.Count { path }) ->
-                    FileSystem.readFile context.fs path
-                        |> Task.mapError (\e -> ExitMessage (FileSystem.errorToString e))
+                    Os.File.readFile context.fs path
+                        |> Task.mapError (\e -> ExitMessage (Os.Error.toString e))
                         |> Task.map (\_ -> {})
             }
             )
@@ -378,12 +384,12 @@ up front, so it is available even on the help/error paths; that's harmless, sinc
 acquiring a permission performs no I/O.
 -}
 runRootWithContext :
-    Node.Environment
+    Os.Env.Environment
     -> { name : String
     , version : String
     , command : Argparse.Parser.Command args flags cmd
-    , init : Node.Environment -> Task Never context
-    , onCommand : Node.Environment -> context -> cmd -> Task Failure {}
+    , init : Os.Env.Environment -> Task Never context
+    , onCommand : Os.Env.Environment -> context -> cmd -> Task Failure {}
     }
     -> Task Never {}
 runRootWithContext env { name, version, command, init, onCommand } =
@@ -395,11 +401,11 @@ runRootWithContext env { name, version, command, init, onCommand } =
                         (\options ->
                             let
                                 args =
-                                    Array.dropFirst 2 env.args
+                                    env.args
 
                                 failWith doc =
                                     Console.writeErr (renderDoc options doc ++ "\n")
-                                        |> Task.andThen (\_ -> Node.setExitCode 1)
+                                        |> Task.andThen (\_ -> Os.Env.setExitCode 1)
                             in
                             when Array.first args is
                                 Just "--version" ->

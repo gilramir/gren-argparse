@@ -1,5 +1,25 @@
 # Changelog
 
+## [3.0.0] - 2026-11-02
+
+### Changed
+
+- **Breaking:** the package belongs to no platform (`runtime = "any"`) and
+  exposes `Argparse.Parser` and `Argparse.PrettyPrinter`. `Argparse.Program`
+  moved to `github.com/gilramir/gren-argparse/node` (`node/`), which a node
+  program now depends on beside this package
+- **Breaking:** `pathParser` takes the platform's function from a string to a
+  path: `pathParser Path.fromPosixString` where it was `pathParser`
+- A terminal that reports 0 columns, as a pty nobody has sized does, wraps at
+  the 80-column fallback instead of at the 20-column minimum
+
+### Added
+
+- `github.com/gilramir/gren-argparse/os` (`os/`): `Argparse.Program` for
+  native programs on Geng's `os`, the same runners and `Failure`s, with
+  `examples/os-no-subcommand/`
+
+
 ## [2.0.1] - 2026-09-07
 
 ### Changed

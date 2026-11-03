@@ -1,9 +1,21 @@
 # gren-argparse
 
 Declarative command-line argument parsing for Gren. Describe your CLI as a
-value; get back a typed command to pattern-match on.  A `Program` package
-is also included, providing common functionality for a CLI program for
-parsing a command-line, running code, and exiting with a proper return code.
+value; get back a typed command to pattern-match on.
+
+The repository holds three packages:
+
+| package | runtime | modules |
+|---|---|---|
+| `github.com/gilramir/gren-argparse` | any | `Argparse.Parser`, `Argparse.PrettyPrinter` |
+| `github.com/gilramir/gren-argparse/node` (`node/`) | node | `Argparse.Program` |
+| `github.com/gilramir/gren-argparse/os` (`os/`) | os, native | `Argparse.Program` |
+
+The parser belongs to no platform. A `Program` runner for each platform does
+the common work of a CLI program: parsing the command line, running your code,
+and exiting with a proper return code. Both runners have the same entry points
+and the same `Failure`s; a program depends on the parser and its platform's
+runner.
 
 Built-in `--help`, `--version`, and ANSI-colored error messages are included.
 
@@ -129,8 +141,10 @@ declare them.
 ### ValueParser
 
 A `ValueParser` converts a raw string into a typed value. Two are built in:
-`stringParser` (any `String`) and `pathParser` (`FileSystem.Path`). Write your
-own in a few lines:
+`stringParser` (any `String`) and `pathParser`, which makes a path with the
+platform's own function: `pathParser Path.fromPosixString` on node
+(`FileSystem.Path`), `pathParser Os.Path.fromString` on `os`. Write your own in
+a few lines:
 
 ```gren
 myParser : Argparse.Parser.ValueParser MyType
@@ -140,7 +154,9 @@ myParser =
 
 ## 3. Run it
 
-`Argparse.Program.run` wires the parser into a `Node` program:
+`Argparse.Program.run` wires the parser into a `Node` program
+(`gren-argparse/node`; `gren-argparse/os`'s is the same with `Os.Env` where this
+has `Node`, its `env` an `Os.Env.Environment`, see `examples/os-no-subcommand/`):
 
 ```gren
 import Argparse.Program

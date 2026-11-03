@@ -1,0 +1,83 @@
+module Main exposing (main)
+
+{-| `no-subcommand`, natively on `os`: the same command, run by
+`gren-argparse/os`'s `Argparse.Program.runRoot`.
+
+    ./app World            # Hello, World.
+    ./app --loud World     # HELLO, WORLD!
+    ./app --help
+    ./app --version
+-}
+
+import Argparse.Parser
+import Argparse.PrettyPrinter as PP
+import Argparse.Program
+import Console
+import Os.Env
+import Task exposing (Task)
+
+
+type Command
+    = Greet { name : String, loud : Bool }
+
+
+command : Argparse.Parser.Command String { loud : Bool } Command
+command =
+    { word = ""
+    , arguments =
+        Argparse.Parser.oneArg
+            { value = nameParser
+            , help = "Who to greet"
+            }
+    , flags =
+        Argparse.Parser.initFlags (\loud -> { loud = loud })
+            |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "loud") "Shout the greeting"
+    , commonDescription = Nothing
+    , summary = "Greets someone by name:"
+    , example = PP.words "greet --loud World"
+    , builder =
+        \name flags ->
+            Greet { name = name, loud = flags.loud }
+    }
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironment
+        |> Task.andThen
+            (\environment ->
+                Argparse.Program.runRoot environment
+                    { name = "greet"
+                    , version = "1.0.0"
+                    , command = command
+                    , onCommand =
+                        \env cmd ->
+                            when cmd is
+                                Greet { name, loud } ->
+                                    Console.write (greeting name loud ++ "\n")
+                    }
+            )
+
+
+greeting : String -> Bool -> String
+greeting name loud =
+    let
+        base =
+            "Hello, " ++ name
+    in
+    if loud then
+        String.toUpper base ++ "!"
+
+    else
+        base ++ "."
+
+
+nameParser : Argparse.Parser.ValueParser String
+nameParser =
+    { label = "name"
+    , fn = Just
+    , examples =
+        [ "World"
+        , "Alice"
+        ]
+    }

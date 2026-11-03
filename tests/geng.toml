@@ -5,7 +5,8 @@ source-directories = ["src"]
 
 [dependencies]
 "github.com/blaix/gren-effectful-tests" = "6.0.0 <= v < 7.0.0"
-"github.com/gilramir/gren-argparse" = "2.0.0 <= v < 3.0.0"
+"github.com/gilramir/gren-argparse" = "3.0.0 <= v < 4.0.0"
+"github.com/gilramir/gren-argparse/node" = "1.0.0 <= v < 2.0.0"
 "github.com/geng-language/node" = "6.1.0 <= v < 7.0.0"
 "github.com/geng-language/test" = "5.0.0 <= v < 6.0.0"
 "github.com/geng-language/stream" = "0.1.0 <= v < 0.2.0"
@@ -13,6 +14,7 @@ source-directories = ["src"]
 [sources]
 "github.com/blaix/gren-effectful-tests" = { path = "../../../blaix/gren-effectful-tests" }
 "github.com/gilramir/gren-argparse" = { path = ".." }
+"github.com/gilramir/gren-argparse/node" = { path = "../node" }
 "github.com/geng-language/node" = { path = "../../../gren-lang/node" }
 "github.com/geng-language/test" = { path = "../../../gren-lang/test" }
 "github.com/geng-language/stream" = { path = "../../../../packages/stream" }

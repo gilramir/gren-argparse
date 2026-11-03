@@ -164,7 +164,7 @@ tests =
                         cmdBuilder
                             (Parser.twoArgs
                                 (\path file -> { path = path, file = file })
-                                (arg Parser.pathParser) (arg grenFileParser))
+                                (arg (Parser.pathParser Path.fromPosixString)) (arg grenFileParser))
                             testFlags
 
                     testTwoArgs =
@@ -220,8 +220,8 @@ tests =
                             (Parser.threeArgs
                                 (\path file path2 ->
                                     { path = path, file = file, path2 = path2 })
-                                (arg Parser.pathParser) (arg grenFileParser)
-                                (arg Parser.pathParser)) testFlags
+                                (arg (Parser.pathParser Path.fromPosixString)) (arg grenFileParser)
+                                (arg (Parser.pathParser Path.fromPosixString))) testFlags
 
                     testThreeArgs =
                         [ "make", "src/Dest", "src/MyMain.gren", "test/Test" ]
@@ -377,7 +377,7 @@ tests =
                                             })
                                 , Parser.twoArgs
                                     (\path file -> { path = path, file = file })
-                                    (arg Parser.pathParser) (arg grenFileParser)
+                                    (arg (Parser.pathParser Path.fromPosixString)) (arg grenFileParser)
                                 ]) testFlags
 
                     firstTest =
@@ -543,7 +543,7 @@ tests =
                 ->
                 when
                 runCommand
-                    (cmdBuilder (Parser.oneArg (arg Parser.pathParser))
+                    (cmdBuilder (Parser.oneArg (arg (Parser.pathParser Path.fromPosixString)))
                         Parser.noFlags) [ "make", "--help" ] is
                     Parser.HelpText _ ->
                         Expect.pass
@@ -835,7 +835,7 @@ grenFileParser : Parser.ValueParser Path.Path
 grenFileParser =
     { label = "gren-file"
     , fn = \input ->
-        Parser.pathParser.fn input
+        (Parser.pathParser Path.fromPosixString).fn input
             |> Maybe.andThen
                 (\path ->
                     if path.extension /= "gren" then
@@ -861,7 +861,7 @@ testFlags =
             , output = output
             })
         |> Parser.toggle (Parser.LongOnly "debug") "debug desc"
-        |> Parser.flag (Parser.LongOnly "output") Parser.pathParser
+        |> Parser.flag (Parser.LongOnly "output") (Parser.pathParser Path.fromPosixString)
             "output path"
 
 
@@ -874,7 +874,7 @@ testFlagsWithShortAliases =
         |> Parser.toggle (Parser.Both { long = "debug", short = "d" })
             "debug desc"
         |> Parser.flag (Parser.Both { long = "output", short = "o" })
-            Parser.pathParser "output path"
+            (Parser.pathParser Path.fromPosixString) "output path"
 
 
 testFlagsShortOnly =
@@ -889,7 +889,7 @@ testFlagsRequired =
             { output = output
             , debug = debug
             })
-        |> Parser.requiredFlag (Parser.LongOnly "output") Parser.pathParser
+        |> Parser.requiredFlag (Parser.LongOnly "output") (Parser.pathParser Path.fromPosixString)
             "output path"
         |> Parser.toggle (Parser.LongOnly "debug") "debug desc"
 

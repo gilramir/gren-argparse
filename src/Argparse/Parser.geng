@@ -79,7 +79,6 @@ Into a data structure.
 -}
 
 import Dict exposing ( Dict )
-import FileSystem.Path as Path exposing ( Path )
 import Argparse.PrettyPrinter as PP
 
 
@@ -1207,7 +1206,7 @@ then chaining [toggle](#toggle) and [flag](#flag):
                 "Show detailed output"
             |> Argparse.Parser.flag
                 (Argparse.Parser.LongOnly "output")
-                Argparse.Parser.pathParser
+                (Argparse.Parser.pathParser Path.fromPosixString)
                 "Write output to this file"
 
 This accepts `--verbose` (or `-v`) and `--output <path>`:
@@ -1590,10 +1589,10 @@ several unordered path options:
 
     Argparse.Parser.initFlags
         (\app cov index out -> { app = app, cov = cov, index = index, out = out })
-        |> Argparse.Parser.requiredFlag (Argparse.Parser.LongOnly "app") Argparse.Parser.pathParser "The application to inspect"
-        |> Argparse.Parser.requiredFlag (Argparse.Parser.LongOnly "cov") Argparse.Parser.pathParser "The coverage directory"
-        |> Argparse.Parser.requiredFlag (Argparse.Parser.LongOnly "index") Argparse.Parser.pathParser "The index file"
-        |> Argparse.Parser.flag (Argparse.Parser.LongOnly "out") Argparse.Parser.pathParser "Where to write the result"
+        |> Argparse.Parser.requiredFlag (Argparse.Parser.LongOnly "app") (Argparse.Parser.pathParser Path.fromPosixString) "The application to inspect"
+        |> Argparse.Parser.requiredFlag (Argparse.Parser.LongOnly "cov") (Argparse.Parser.pathParser Path.fromPosixString) "The coverage directory"
+        |> Argparse.Parser.requiredFlag (Argparse.Parser.LongOnly "index") (Argparse.Parser.pathParser Path.fromPosixString) "The index file"
+        |> Argparse.Parser.flag (Argparse.Parser.LongOnly "out") (Argparse.Parser.pathParser Path.fromPosixString) "Where to write the result"
 
 It composes in the same `initFlags` chain as [flag](#flag) and
 [toggle](#toggle); required flags are marked as such in `--help`.
@@ -1660,14 +1659,17 @@ requiredFlag flagNameSpec valueParserFn desc
 -- PARSERS
 
 
-{-| For `FileSystem.Path`, like `/some/path/file.txt`.
+{-| For a path, like `/some/path/file.txt`, made by the platform's own
+function from a string: node's `FileSystem.Path.fromPosixString`, or
+`os`'s `Os.Path.fromString`. The package belongs to no platform, so the
+path type is the caller's.
 
-Note: expects posix paths.
+    Argparse.Parser.pathParser Path.fromPosixString
 -}
-pathParser : ValueParser Path
-pathParser =
+pathParser : (String -> path) -> ValueParser path
+pathParser fromString =
     { label = "path"
-    , fn = Just << Path.fromPosixString
+    , fn = Just << fromString
     , examples =
         [ "folder"
         , "folder/file.md"

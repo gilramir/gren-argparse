@@ -51,7 +51,7 @@ parser =
                 { word = "count"
                 , arguments =
                     Argparse.Parser.oneArg
-                        { value = Argparse.Parser.pathParser
+                        { value = (Argparse.Parser.pathParser Path.fromPosixString)
                         , help = "The file to measure"
                         }
                 , flags = Argparse.Parser.noFlags
