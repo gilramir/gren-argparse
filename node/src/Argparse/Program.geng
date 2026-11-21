@@ -1,9 +1,9 @@
 module Argparse.Program exposing
     ( Failure(..)
     , run
-    , runWithContext
     , runRoot
     , runRootWithContext
+    , runWithContext
     )
 
 {-| A convenience wrapper that turns a [Argparse.Parser.App](Argparse.Parser#App) into a
@@ -53,7 +53,7 @@ import Argparse.PrettyPrinter as PP
 import Console
 import Dict
 import Node
-import Task exposing ( Task )
+import Task exposing (Task)
 import Terminal
 
 
@@ -171,8 +171,7 @@ renderOptions =
     Task.map2
         (\terminal envVars ->
             { useColor =
-                terminal
-                    /= Nothing
+                terminal /= Nothing
                     && not (Dict.member "NO_COLOR" envVars)
             , maxColumns = maxColumnsFor terminal
             }
@@ -204,9 +203,10 @@ parse error gets.
 -}
 run :
     Node.Environment
-    -> { parser : Argparse.Parser.App cmd
-    , onCommand : Node.Environment -> cmd -> Task Failure {}
-    }
+    ->
+        { parser : Argparse.Parser.App cmd
+        , onCommand : Node.Environment -> cmd -> Task Failure {}
+        }
     -> Task Never {}
 run env { parser, onCommand } =
     runWithContext env
@@ -257,10 +257,11 @@ front.
 -}
 runWithContext :
     Node.Environment
-    -> { parser : Argparse.Parser.App cmd
-    , init : Node.Environment -> Task Never context
-    , onCommand : Node.Environment -> context -> cmd -> Task Failure {}
-    }
+    ->
+        { parser : Argparse.Parser.App cmd
+        , init : Node.Environment -> Task Never context
+        , onCommand : Node.Environment -> context -> cmd -> Task Failure {}
+        }
     -> Task Never {}
 runWithContext env { parser, init, onCommand } =
     init env
@@ -279,7 +280,9 @@ runWithContext env { parser, init, onCommand } =
                                     failWith
                                         (PP.text
                                             ("I don't recognize this command: "
-                                                ++ name))
+                                                ++ name
+                                            )
+                                        )
 
                                 Argparse.Parser.BadFlags err ->
                                     failWith (Argparse.Parser.flagErrorPrettified err)
@@ -327,11 +330,12 @@ context, the same way [run](#run) relates to [runWithContext](#runWithContext).
 -}
 runRoot :
     Node.Environment
-    -> { name : String
-    , version : String
-    , command : Argparse.Parser.Command args flags cmd
-    , onCommand : Node.Environment -> cmd -> Task Failure {}
-    }
+    ->
+        { name : String
+        , version : String
+        , command : Argparse.Parser.Command args flags cmd
+        , onCommand : Node.Environment -> cmd -> Task Failure {}
+        }
     -> Task Never {}
 runRoot env { name, version, command, onCommand } =
     runRootWithContext env
@@ -384,12 +388,13 @@ acquiring a permission performs no I/O.
 -}
 runRootWithContext :
     Node.Environment
-    -> { name : String
-    , version : String
-    , command : Argparse.Parser.Command args flags cmd
-    , init : Node.Environment -> Task Never context
-    , onCommand : Node.Environment -> context -> cmd -> Task Failure {}
-    }
+    ->
+        { name : String
+        , version : String
+        , command : Argparse.Parser.Command args flags cmd
+        , init : Node.Environment -> Task Never context
+        , onCommand : Node.Environment -> context -> cmd -> Task Failure {}
+        }
     -> Task Never {}
 runRootWithContext env { name, version, command, init, onCommand } =
     init env
@@ -416,7 +421,9 @@ runRootWithContext env { name, version, command, init, onCommand } =
                                             failWith
                                                 (PP.text
                                                     ("I don't recognize this command: "
-                                                        ++ cmdName))
+                                                        ++ cmdName
+                                                    )
+                                                )
 
                                         Argparse.Parser.BadFlags err ->
                                             failWith (Argparse.Parser.flagErrorPrettified err)

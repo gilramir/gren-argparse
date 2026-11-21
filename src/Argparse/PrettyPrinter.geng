@@ -1,22 +1,22 @@
 module Argparse.PrettyPrinter exposing
-    ( Document
     --
-    , empty
-    , text
-    , words
-    , indent
-    , block
-    , verticalBlock
-    --
-    , Color(..)
-    , color
-    , intenseColor
-    , stripColor
+    ( Color(..)
+    , Document
     --
     , ToStringOptions
+    , block
+    , color
     , defaultOptions
+    --
+    , empty
+    , indent
+    , intenseColor
+    , stripColor
+    , text
     , toString
     , toStringWithOptions
+    , verticalBlock
+    , words
     )
 
 {-| This module lets you define how text should be formatted before printing
@@ -207,6 +207,7 @@ verticalBlock : Array Document -> Document
 verticalBlock docs =
     VerticalBlock docs
 
+
 -- COLORS
 
 
@@ -315,6 +316,7 @@ ansiColorEscapePrefix : String
 ansiColorEscapePrefix =
     "\u{001b}["
 
+
 -- RUN
 
 
@@ -365,8 +367,7 @@ toStringWithOptions { maxColumns, indentationSize, newlineSeparator } doc =
     toStringHelper
         { indentPrefix = ""
         , continuationPrefix = ""
-        , nextIndent =
-            \currentIndent -> String.repeat indentationSize " " ++ currentIndent
+        , nextIndent = \currentIndent -> String.repeat indentationSize " " ++ currentIndent
         , maxColumns = maxColumns
         , newlineSeparator = newlineSeparator
         , startColumn = 0
@@ -412,8 +413,7 @@ toStringHelper layout doc =
                     layout.indentPrefix ++ str
             in
             if
-                String.count indentedText
-                    + layout.startColumn
+                String.count indentedText + layout.startColumn
                     > layout.maxColumns
             then
                 indentedText
@@ -465,8 +465,7 @@ toStringHelper layout doc =
             toStringHelper
                 { layout
                     | indentPrefix = layout.nextIndent layout.indentPrefix
-                    , continuationPrefix =
-                        layout.nextIndent layout.continuationPrefix
+                    , continuationPrefix = layout.nextIndent layout.continuationPrefix
                 }
                 document
 
@@ -484,7 +483,8 @@ toStringHelper layout doc =
                         { rendered = firstPart
                         , column =
                             columnAfter layout.newlineSeparator
-                                layout.startColumn firstPart
+                                layout.startColumn
+                                firstPart
                         }
                         rest
                         |> .rendered
@@ -667,7 +667,8 @@ addToWordSplitter widths str { currentLine, lines } =
                     |> String.count
         in
         if String.count str + 1 + currentWidth > maxWidth then
-            addToWordSplitter widths str
+            addToWordSplitter widths
+                str
                 { currentLine = []
                 , lines = Array.pushLast currentLine lines
                 }
