@@ -87,6 +87,7 @@ starting rows of its own, which get the whole width.
 @docs toString, ToStringOptions, defaultOptions, toStringWithOptions
 -}
 
+import Argparse.Reason as Reason
 import Math
 
 
@@ -472,7 +473,7 @@ toStringHelper layout doc =
         Block docs ->
             when Array.popFirst docs is
                 Nothing ->
-                    ""
+                    meant Reason.Empty ""
 
                 Just { first, rest } ->
                     let
@@ -492,7 +493,7 @@ toStringHelper layout doc =
         VerticalBlock docs ->
             when Array.popFirst docs is
                 Nothing ->
-                    ""
+                    meant Reason.Empty ""
 
                 Just { first, rest } ->
                     Array.pushFirst
@@ -540,16 +541,11 @@ addBlockPart layout doc { rendered, column } =
 continues wherever it was placed, and every line after a break starts a row of
 its own, under the indent.
 -}
-prefixWrappedLines : String -> String -> Array String -> Array String
+prefixWrappedLines : String -> String -> (lines : Array String where Array.length lines > 0) -> Array String
 prefixWrappedLines firstPrefix continuationPrefix lines =
-    when Array.popFirst lines is
-        Nothing ->
-            []
-
-        Just { first, rest } ->
-            Array.pushFirst
-                (firstPrefix ++ first)
-                (Array.map (\line -> continuationPrefix ++ line) rest)
+    Array.pushFirst
+        (firstPrefix ++ Array.getProven 0 lines)
+        (Array.map (\line -> continuationPrefix ++ line) (Array.dropFirst 1 lines))
 
 
 {-| The column the row stands at after `rendered` has been written, given that
@@ -564,7 +560,8 @@ columnAfter newlineSeparator startColumn rendered =
     in
     when Array.last lines is
         Nothing ->
-            startColumn
+            -- Only an empty separator splits into no lines at all.
+            meant Reason.Empty startColumn
 
         Just lastLine ->
             if Array.length lines <= 1 then
@@ -604,14 +601,14 @@ ansiEscape =
 because part of its row may already be taken, and every line after it gets
 `rest`.
 -}
-splitByLength : { first : Int, rest : Int } -> String -> Array String
+splitByLength : { first : Int, rest : Int } -> String -> (r : Array String where Array.length r > 0)
 splitByLength { first, rest } str =
     splitByLengthHelper rest
         (String.dropFirst first str)
         [ String.takeFirst first str ]
 
 
-splitByLengthHelper : Int -> String -> Array String -> Array String
+splitByLengthHelper : Int -> String -> (acc : Array String where Array.length acc > 0) -> (result : Array String where Array.length result > 0)
 splitByLengthHelper size str acc =
     let
         -- the characters once, and each piece a slice of them: `takeFirst`
@@ -619,6 +616,7 @@ splitByLengthHelper size str acc =
         chars =
             String.toArray str
 
+        pieces : Int -> (done : Array String where Array.length done > 0) -> (piecesResult : Array String where Array.length piecesResult > 0)
         pieces start done =
             if start >= Array.length chars then
                 done

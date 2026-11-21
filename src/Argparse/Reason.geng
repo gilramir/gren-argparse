@@ -1,0 +1,21 @@
+module Argparse.Reason exposing (Reason(..))
+
+{-| Why a fallback in this package runs: each `meant` names one of these
+(geng-lang `docs/user/checks.md`), and `geng checks` holds every one to
+running and every reason to being used. -}
+
+
+{-| The reasons a `meant` here names. -}
+type Reason
+    = {-| what the user typed on the command line is missing, malformed or not what the command asks for -}
+      FromOutside
+    | {-| a flag, or the short alias of one, is not among those the program declared -}
+      NotKnown
+    | {-| a flag was not given on the command line, so it is off or `Nothing` -}
+      NotSet
+    | {-| a flag token has no `=value` in it, so its value, if it takes one, is the next token -}
+      Bare
+    | {-| the tokens, or the flags left to claim, ran out, and this is their end -}
+      NoMore
+    | {-| a list the program built, of documents or of argument parsers, is empty, so the empty answer applies -}
+      Empty

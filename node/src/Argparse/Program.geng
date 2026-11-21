@@ -50,6 +50,7 @@ before the command handler while keeping all of the boilerplate above.
 
 import Argparse.Parser
 import Argparse.PrettyPrinter as PP
+import Argparse.Program.Reason as Reason
 import Console
 import Dict
 import Node
@@ -105,7 +106,7 @@ maxColumnsFor : Maybe Terminal.Description -> Int
 maxColumnsFor terminalConfig =
     when terminalConfig is
         Nothing ->
-            fallbackMaxColumns
+            meant Reason.NotATerminal fallbackMaxColumns
 
         Just { columns } ->
             if columns == 0 then
@@ -416,26 +417,28 @@ runRootWithContext env { name, version, command, init, onCommand } =
                                     Console.write (version ++ "\n")
 
                                 _ ->
-                                    when Argparse.Parser.runCommand name args { command | word = "" } is
-                                        Argparse.Parser.UnknownCommand cmdName ->
-                                            failWith
-                                                (PP.text
-                                                    ("I don't recognize this command: "
-                                                        ++ cmdName
+                                    meant Reason.FromOutside
+                                        (when Argparse.Parser.runCommand name args { command | word = "" } is
+                                            Argparse.Parser.UnknownCommand cmdName ->
+                                                failWith
+                                                    (PP.text
+                                                        ("I don't recognize this command: "
+                                                            ++ cmdName
+                                                        )
                                                     )
-                                                )
 
-                                        Argparse.Parser.BadFlags err ->
-                                            failWith (Argparse.Parser.flagErrorPrettified err)
+                                            Argparse.Parser.BadFlags err ->
+                                                failWith (Argparse.Parser.flagErrorPrettified err)
 
-                                        Argparse.Parser.BadArguments err ->
-                                            failWith (Argparse.Parser.argumentErrorPrettified err)
+                                            Argparse.Parser.BadArguments err ->
+                                                failWith (Argparse.Parser.argumentErrorPrettified err)
 
-                                        Argparse.Parser.HelpText doc ->
-                                            Console.write (renderDoc options doc ++ "\n")
+                                            Argparse.Parser.HelpText doc ->
+                                                Console.write (renderDoc options doc ++ "\n")
 
-                                        Argparse.Parser.Success cmd ->
-                                            onCommand env context cmd
-                                                |> Task.onError applyFailure
+                                            Argparse.Parser.Success cmd ->
+                                                onCommand env context cmd
+                                                    |> Task.onError applyFailure
+                                        )
                         )
             )

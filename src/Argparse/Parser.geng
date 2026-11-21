@@ -79,6 +79,7 @@ Into a data structure.
 -}
 
 import Argparse.PrettyPrinter as PP
+import Argparse.Reason as Reason
 import Dict exposing (Dict)
 
 
@@ -232,7 +233,7 @@ run tokens appDef =
 
         Nothing ->
             -- There's no first token, thus, no command, so show the Help.
-            HelpText <| appHelpText appDef
+            meant Reason.FromOutside (HelpText <| appHelpText appDef)
 
 
 appHelpText : App result -> PP.Document
@@ -335,7 +336,7 @@ runPrefix appName prefixName rawTokensAfterPrefix (GroupParser { parseFn = parse
                     parse appName command rawTokens
 
         Nothing ->
-            HelpText <| prefixHelpText appName prefixName groupParser
+            meant Reason.FromOutside (HelpText <| prefixHelpText appName prefixName groupParser)
 
 
 prefixHelpText : String -> String -> GroupParser result -> PP.Document
@@ -449,42 +450,13 @@ parseRawTokens knownFlags tokens =
             in
             when equalIndex is
                 Nothing ->
-                    Nothing
+                    meant Reason.Bare Nothing
 
                 Just i ->
                     Just
                         { lhs = String.takeFirst (i) input
                         , rhs = String.dropFirst (i + 1) input
                         }
-
-        -- Handle a '--flag=value' token, or 'arg'
-        step : String -> Array String -> { flags : Dict String String, args : Array String } -> { flags : Dict String String, args : Array String }
-        step token rest acc =
-            if String.startsWith "--" token then
-                let
-                    withoutPrefix =
-                        String.dropFirst 2 token
-
-                    maybeFlagValue =
-                        splitOnFirstEqual withoutPrefix
-                in
-                when maybeFlagValue is
-                    Just { lhs = flagName, rhs = value } ->
-                        stepNext rest
-                            { acc | flags = Dict.set flagName value acc.flags }
-
-                    Nothing ->
-                        -- Handle a flag without a '='
-                        -- This is impossible, as 'step' is only called when
-                        -- '=' is present. To appease the compiler, we put in the
-                        -- logic which should run, but it was actually handled in
-                        -- handleBareFlag
-                        stepNext rest
-                            { acc | flags = Dict.set withoutPrefix "" acc.flags }
-
-            else
-                -- Positional argument
-                stepNext rest { acc | args = Array.pushLast token acc.args }
 
         -- Special handling for flag tokens that do not have a "=" in them.
         -- This would be '--flag value', but not '--flag=value'
@@ -497,10 +469,10 @@ parseRawTokens knownFlags tokens =
                     -- gets recorded with an empty value.
                     when desc.kind is
                         TakesValue _ ->
-                            if not (Array.isEmpty rest) then
+                            if Array.length rest > 0 then
                                 let
                                     nextToken =
-                                        Array.first rest |> Maybe.withDefault ""
+                                        Array.getProven 0 rest
                                 in
                                 {- if we wanted to allow '--output --legal-filename',
                                    we would set the canonKey/nextToken as key/value
@@ -547,8 +519,7 @@ parseRawTokens knownFlags tokens =
 
                 Nothing ->
                     -- Unknown flag. Treat as toggle (validation happens later)
-                    stepNext rest
-                        { acc | flags = Dict.set canonKey "" acc.flags }
+                    meant Reason.NotKnown (stepNext rest { acc | flags = Dict.set canonKey "" acc.flags })
 
         -- Handle a short flag token: '-a', '-a=value', or '-a value'
         handleShortFlag : String -> Array String -> { flags : Dict String String, args : Array String } -> { flags : Dict String String, args : Array String }
@@ -563,41 +534,49 @@ parseRawTokens knownFlags tokens =
                     let
                         resolvedKey =
                             Dict.get shortChar shortAliasMap
-                                |> Maybe.withDefault ("-" ++ shortChar)
+                                |> Maybe.withDefault (meant Reason.NotKnown ("-" ++ shortChar))
                     in
                     stepNext rest
                         { acc | flags = Dict.set resolvedKey value acc.flags }
 
                 Nothing ->
                     -- bare "-a" form: resolve alias then delegate to handleBareFlag
-                    let
-                        resolvedKey =
-                            Dict.get withoutDash shortAliasMap
-                                |> Maybe.withDefault ("-" ++ withoutDash)
-                    in
-                    handleBareFlag resolvedKey rest acc
+                    meant Reason.Bare
+                        (handleBareFlag
+                            (Dict.get withoutDash shortAliasMap
+                                |> Maybe.withDefault (meant Reason.NotKnown ("-" ++ withoutDash))
+                            )
+                            rest
+                            acc
+                        )
 
         -- Step into the next token
         stepNext : Array String -> { flags : Dict String String, args : Array String } -> { flags : Dict String String, args : Array String }
         stepNext tokens_ acc =
             when Array.popFirst tokens_ is
                 Just { first = token, rest = remaining } ->
-                    if
-                        String.startsWith "--" token
-                            && not (String.contains "=" token)
-                    then
-                        -- Bare flag (--flag with no '=') needs special handling
+                    if String.startsWith "--" token then
                         let
                             withoutPrefix =
                                 String.dropFirst 2 token
                         in
-                        if withoutPrefix == "" then
-                            -- Special case: "--" stops flag parsing (POSIX convention)
-                            -- Discard "--" and treat the rest as positional args
-                            { acc | args = acc.args ++ remaining }
+                        when splitOnFirstEqual withoutPrefix is
+                            Just { lhs = flagName, rhs = value } ->
+                                -- '--flag=value'
+                                stepNext remaining
+                                    { acc | flags = Dict.set flagName value acc.flags }
 
-                        else
-                            handleBareFlag withoutPrefix remaining acc
+                            Nothing ->
+                                -- Bare flag (--flag with no '=') needs special handling
+                                meant Reason.Bare
+                                    (if withoutPrefix == "" then
+                                        -- Special case: "--" stops flag parsing (POSIX convention)
+                                        -- Discard "--" and treat the rest as positional args
+                                        { acc | args = acc.args ++ remaining }
+
+                                     else
+                                        handleBareFlag withoutPrefix remaining acc
+                                    )
 
                     else if
                         String.startsWith "-" token
@@ -609,12 +588,12 @@ parseRawTokens knownFlags tokens =
                             acc
 
                     else
-                        -- The token is either '--flag=value' or 'arg'
-                        step token remaining acc
+                        -- Positional argument
+                        stepNext remaining { acc | args = Array.pushLast token acc.args }
 
                 Nothing ->
                     -- There are no more tokens.
-                    acc
+                    meant Reason.NoMore acc
     in
     stepNext tokens { flags = Dict.empty, args = [] }
 
@@ -901,12 +880,14 @@ oneArg arg =
                         arg.value.fn value
                             |> Maybe.map Ok
                             |> Maybe.withDefault
-                                (Err <|
-                                    ArgumentParserInvalidArgument
-                                        { argument = value
-                                        , title = arg.value.label
-                                        , examples = arg.value.examples
-                                        }
+                                (meant Reason.FromOutside
+                                    (Err <|
+                                        ArgumentParserInvalidArgument
+                                            { argument = value
+                                            , title = arg.value.label
+                                            , examples = arg.value.examples
+                                            }
+                                    )
                                 )
 
                     _ ->
@@ -986,10 +967,7 @@ threeArgs combine firstArg secondArg thirdArg =
                             , third = thirdArg.value.fn third
                             }
                         is
-                            { first = Just firstOk
-                            , second = Just secondOk
-                            , third = Just thirdOk
-                            } ->
+                            { first = Just firstOk, second = Just secondOk, third = Just thirdOk } ->
                                 Ok <| combine firstOk secondOk thirdOk
 
                             { first = Nothing } ->
@@ -1111,12 +1089,14 @@ optionalArg arg =
                                 Ok (Just parsed)
 
                             Nothing ->
-                                Err <|
-                                    ArgumentParserInvalidArgument
-                                        { argument = value
-                                        , title = arg.value.label
-                                        , examples = arg.value.examples
-                                        }
+                                meant Reason.FromOutside
+                                    (Err <|
+                                        ArgumentParserInvalidArgument
+                                            { argument = value
+                                            , title = arg.value.label
+                                            , examples = arg.value.examples
+                                            }
+                                    )
 
                     _ ->
                         Err <|
@@ -1132,14 +1112,7 @@ mapArgs mapper (ArgumentParser { usage, positionals, parseFn = fn }) =
     ArgumentParser
         { usage = usage
         , positionals = positionals
-        , parseFn =
-            \args ->
-                when fn args is
-                    Ok val ->
-                        Ok (mapper val)
-
-                    Err err ->
-                        Err err
+        , parseFn = \args -> Result.map mapper (fn args)
         }
 
 
@@ -1156,7 +1129,7 @@ oneOfArgs argParsers =
             argParsers
                 |> Array.first
                 |> Maybe.map (\(ArgumentParser branch) -> branch.positionals)
-                |> Maybe.withDefault []
+                |> Maybe.withDefault (meant Reason.Empty [])
         , parseFn =
             \args ->
                 let
@@ -1169,35 +1142,42 @@ oneOfArgs argParsers =
                         Ok result
 
                     Nothing ->
-                        parseResults
-                            |> Array.findFirst
-                                (\result ->
-                                    when result is
-                                        Ok _ ->
-                                            False
+                        -- No branch accepted what the user typed. Report the
+                        -- first branch that failed on a value rather than on the
+                        -- number of arguments, or else the first branch's error.
+                        meant Reason.FromOutside
+                            (parseResults
+                                |> Array.findFirst
+                                    (\result ->
+                                        when result is
+                                            Ok _ ->
+                                                False
 
-                                        Err (ArgumentParserWrongArity _) ->
-                                            False
+                                            Err (ArgumentParserWrongArity _) ->
+                                                meant Reason.FromOutside False
 
-                                        _ ->
-                                            True
-                                )
-                            |> (\maybeErr ->
-                                    when maybeErr is
-                                        Nothing ->
-                                            Array.first parseResults
+                                            _ ->
+                                                meant Reason.FromOutside True
+                                    )
+                                |> (\maybeErr ->
+                                        when maybeErr is
+                                            Nothing ->
+                                                meant Reason.FromOutside (Array.first parseResults)
 
-                                        Just err ->
-                                            Just err.value
-                               )
-                            |> Maybe.withDefault
-                                (Err <|
-                                    ArgumentParserInvalidArgument
-                                        { argument = String.join " " args
-                                        , title = "<one-of>"
-                                        , examples = []
-                                        }
-                                )
+                                            Just err ->
+                                                Just err.value
+                                   )
+                                |> Maybe.withDefault
+                                    (meant Reason.Empty
+                                        (Err <|
+                                            ArgumentParserInvalidArgument
+                                                { argument = String.join " " args
+                                                , title = "<one-of>"
+                                                , examples = []
+                                                }
+                                        )
+                                    )
+                            )
         }
 
 
@@ -1412,10 +1392,12 @@ describeFlagUse knownFlags flagName =
                 , PP.empty
                 ]
 
-        -- A Toggle never reaches here: this is only called for the
-        -- MissingValue / InvalidValue errors, which only value flags produce.
+        -- A Toggle never reaches here from this module: this is only called
+        -- for the MissingValue / InvalidValue / MissingRequiredFlag errors,
+        -- which only value flags produce. An error built by hand can name any
+        -- flag, though.
         _ ->
-            PP.empty
+            meant Reason.NotKnown PP.empty
 
 
 canonicalKey : FlagName -> String
@@ -1497,7 +1479,7 @@ initFlags value =
                                 }
 
                     Nothing ->
-                        Ok value
+                        meant Reason.NoMore (Ok value)
         }
 
 
@@ -1521,24 +1503,23 @@ toggle flagNameSpec desc (FlagParser { knownFlags, parseFn = previousSteps }) =
         { knownFlags = Dict.set key descriptor knownFlags
         , parseFn =
             \flagDescriptions opts ->
-                when previousSteps flagDescriptions (Dict.remove key opts) is
-                    Ok next ->
-                        when Dict.get key opts is
-                            Just "" ->
-                                Ok (next True)
+                previousSteps flagDescriptions (Dict.remove key opts)
+                    |> Result.andThen
+                        (\next ->
+                            when Dict.get key opts is
+                                Just "" ->
+                                    Ok (next True)
 
-                            Just _ ->
-                                Err <|
-                                    FlagParserFoundValueOnToggle
-                                        { knownFlags = flagDescriptions
-                                        , flagName = key
-                                        }
+                                Just _ ->
+                                    Err <|
+                                        FlagParserFoundValueOnToggle
+                                            { knownFlags = flagDescriptions
+                                            , flagName = key
+                                            }
 
-                            Nothing ->
-                                Ok (next False)
-
-                    Err err ->
-                        Err err
+                                Nothing ->
+                                    meant Reason.NotSet (Ok (next False))
+                        )
         }
 
 
@@ -1570,33 +1551,34 @@ flag flagNameSpec valueParserFn desc (FlagParser { knownFlags, parseFn = previou
         { knownFlags = Dict.set key descriptor knownFlags
         , parseFn =
             \flagDescriptions opts ->
-                when previousSteps flagDescriptions (Dict.remove key opts) is
-                    Ok next ->
-                        when Dict.get key opts is
-                            Just "" ->
-                                Err <|
-                                    FlagParserMissingValue
-                                        { knownFlags = flagDescriptions
-                                        , flagName = key
-                                        }
+                previousSteps flagDescriptions (Dict.remove key opts)
+                    |> Result.andThen
+                        (\next ->
+                            when Dict.get key opts is
+                                Just "" ->
+                                    Err <|
+                                        FlagParserMissingValue
+                                            { knownFlags = flagDescriptions
+                                            , flagName = key
+                                            }
 
-                            Just value ->
-                                when valueParserFn.fn value is
-                                    Just parsedValue ->
-                                        Ok (next <| Just parsedValue)
+                                Just value ->
+                                    when valueParserFn.fn value is
+                                        Just parsedValue ->
+                                            Ok (next <| Just parsedValue)
 
-                                    Nothing ->
-                                        Err <|
-                                            FlagParserInvalidValue
-                                                { knownFlags = flagDescriptions
-                                                , flagName = key
-                                                }
+                                        Nothing ->
+                                            meant Reason.FromOutside
+                                                (Err <|
+                                                    FlagParserInvalidValue
+                                                        { knownFlags = flagDescriptions
+                                                        , flagName = key
+                                                        }
+                                                )
 
-                            Nothing ->
-                                Ok (next Nothing)
-
-                    Err err ->
-                        Err err
+                                Nothing ->
+                                    meant Reason.NotSet (Ok (next Nothing))
+                        )
         }
 
 
@@ -1643,37 +1625,40 @@ requiredFlag flagNameSpec valueParserFn desc (FlagParser { knownFlags, parseFn =
         { knownFlags = Dict.set key descriptor knownFlags
         , parseFn =
             \flagDescriptions opts ->
-                when previousSteps flagDescriptions (Dict.remove key opts) is
-                    Ok next ->
-                        when Dict.get key opts is
-                            Just "" ->
-                                Err <|
-                                    FlagParserMissingValue
-                                        { knownFlags = flagDescriptions
-                                        , flagName = key
-                                        }
+                previousSteps flagDescriptions (Dict.remove key opts)
+                    |> Result.andThen
+                        (\next ->
+                            when Dict.get key opts is
+                                Just "" ->
+                                    Err <|
+                                        FlagParserMissingValue
+                                            { knownFlags = flagDescriptions
+                                            , flagName = key
+                                            }
 
-                            Just value ->
-                                when valueParserFn.fn value is
-                                    Just parsedValue ->
-                                        Ok (next parsedValue)
+                                Just value ->
+                                    when valueParserFn.fn value is
+                                        Just parsedValue ->
+                                            Ok (next parsedValue)
 
-                                    Nothing ->
-                                        Err <|
-                                            FlagParserInvalidValue
+                                        Nothing ->
+                                            meant Reason.FromOutside
+                                                (Err <|
+                                                    FlagParserInvalidValue
+                                                        { knownFlags = flagDescriptions
+                                                        , flagName = key
+                                                        }
+                                                )
+
+                                Nothing ->
+                                    meant Reason.FromOutside
+                                        (Err <|
+                                            FlagParserMissingRequiredFlag
                                                 { knownFlags = flagDescriptions
                                                 , flagName = key
                                                 }
-
-                            Nothing ->
-                                Err <|
-                                    FlagParserMissingRequiredFlag
-                                        { knownFlags = flagDescriptions
-                                        , flagName = key
-                                        }
-
-                    Err err ->
-                        Err err
+                                        )
+                        )
         }
 
 
