@@ -405,6 +405,14 @@ type alias Command args flags result =
     }
 
 
+{-| What the command line gave a flag: nothing after it (`--verbose`), or a
+value (`--title=x`, `--title x`), which may be empty (`--title=`, `--title ""`).
+-}
+type FlagValue
+    = Bare
+    | Given String
+
+
 {-| The result of parsing user input.
 -}
 type CommandParseResult a
@@ -418,7 +426,7 @@ type CommandParseResult a
 parseRawTokens :
     KnownFlags
     -> Array String
-    -> { flags : Dict String String, args : Array String }
+    -> { flags : Dict String FlagValue, args : Array String }
 parseRawTokens knownFlags tokens =
     let
         shortAliasMap : Dict String String
@@ -460,7 +468,7 @@ parseRawTokens knownFlags tokens =
 
         -- Special handling for flag tokens that do not have a "=" in them.
         -- This would be '--flag value', but not '--flag=value'
-        handleBareFlag : String -> Array String -> { flags : Dict String String, args : Array String } -> { flags : Dict String String, args : Array String }
+        handleBareFlag : String -> Array String -> { flags : Dict String FlagValue, args : Array String } -> { flags : Dict String FlagValue, args : Array String }
         handleBareFlag canonKey rest acc =
             when Dict.get canonKey knownFlags is
                 Just desc ->
@@ -494,7 +502,7 @@ parseRawTokens knownFlags tokens =
                                         { acc
                                             | flags =
                                                 Dict.set canonKey
-                                                    nextToken
+                                                    (Given nextToken)
                                                     acc.flags
                                         }
 
@@ -506,23 +514,23 @@ parseRawTokens knownFlags tokens =
                                     -- the next flags is an unknown flag, or that
                                     -- this flag is missing a value.
                                     stepNext rest
-                                        { acc | flags = Dict.set canonKey "" acc.flags }
+                                        { acc | flags = Dict.set canonKey Bare acc.flags }
 
                             else
                                 -- No next token available to use as a value
                                 stepNext rest
-                                    { acc | flags = Dict.set canonKey "" acc.flags }
+                                    { acc | flags = Dict.set canonKey Bare acc.flags }
 
                         Toggle ->
                             stepNext rest
-                                { acc | flags = Dict.set canonKey "" acc.flags }
+                                { acc | flags = Dict.set canonKey Bare acc.flags }
 
                 Nothing ->
                     -- Unknown flag. Treat as toggle (validation happens later)
-                    meant Reason.NotKnown (stepNext rest { acc | flags = Dict.set canonKey "" acc.flags })
+                    meant Reason.NotKnown (stepNext rest { acc | flags = Dict.set canonKey Bare acc.flags })
 
         -- Handle a short flag token: '-a', '-a=value', or '-a value'
-        handleShortFlag : String -> Array String -> { flags : Dict String String, args : Array String } -> { flags : Dict String String, args : Array String }
+        handleShortFlag : String -> Array String -> { flags : Dict String FlagValue, args : Array String } -> { flags : Dict String FlagValue, args : Array String }
         handleShortFlag withoutDash rest acc =
             let
                 maybeFlagValue =
@@ -537,7 +545,7 @@ parseRawTokens knownFlags tokens =
                                 |> Maybe.withDefault (meant Reason.NotKnown ("-" ++ shortChar))
                     in
                     stepNext rest
-                        { acc | flags = Dict.set resolvedKey value acc.flags }
+                        { acc | flags = Dict.set resolvedKey (Given value) acc.flags }
 
                 Nothing ->
                     -- bare "-a" form: resolve alias then delegate to handleBareFlag
@@ -550,8 +558,19 @@ parseRawTokens knownFlags tokens =
                             acc
                         )
 
+        -- A token that starts with "-" but is not a flag: "-" alone, which
+        -- by convention means standard input, and a negative number such as
+        -- "-5" when no short flag starts with a digit (as Python's argparse
+        -- does), so that a command can take one as an argument.
+        positionalDash : String -> Bool
+        positionalDash token =
+            (token == "-")
+                || (String.any Char.isDigit (String.takeFirst 1 (String.dropFirst 1 token))
+                        && not (Dict.any (\short _ -> String.any Char.isDigit (String.takeFirst 1 short)) shortAliasMap)
+                   )
+
         -- Step into the next token
-        stepNext : Array String -> { flags : Dict String String, args : Array String } -> { flags : Dict String String, args : Array String }
+        stepNext : Array String -> { flags : Dict String FlagValue, args : Array String } -> { flags : Dict String FlagValue, args : Array String }
         stepNext tokens_ acc =
             when Array.popFirst tokens_ is
                 Just { first = token, rest = remaining } ->
@@ -564,7 +583,7 @@ parseRawTokens knownFlags tokens =
                             Just { lhs = flagName, rhs = value } ->
                                 -- '--flag=value'
                                 stepNext remaining
-                                    { acc | flags = Dict.set flagName value acc.flags }
+                                    { acc | flags = Dict.set flagName (Given value) acc.flags }
 
                             Nothing ->
                                 -- Bare flag (--flag with no '=') needs special handling
@@ -578,10 +597,7 @@ parseRawTokens knownFlags tokens =
                                         handleBareFlag withoutPrefix remaining acc
                                     )
 
-                    else if
-                        String.startsWith "-" token
-                            && not (String.startsWith "--" token)
-                    then
+                    else if String.startsWith "-" token && not (positionalDash token) then
                         -- Short flag: "-a", "-a=value", or "-a value"
                         handleShortFlag (String.dropFirst 1 token)
                             remaining
@@ -636,7 +652,7 @@ runCommand appName rawTokens spec =
         (ArgumentParser { parseFn = parseArgs }) =
             spec.arguments
     in
-    if Dict.get "help" flags == Just "" then
+    if Dict.get "help" flags == Just Bare then
         -- The user gave a command and a --help or -h flag
         HelpText <| commandHelpText appName spec
 
@@ -1211,7 +1227,7 @@ This accepts `--verbose` (or `-v`) and `--output <path>`:
 type FlagParser val
     = FlagParser
         { knownFlags : KnownFlags
-        , parseFn : KnownFlags -> Dict String String -> Result FlagParserError val
+        , parseFn : KnownFlags -> Dict String FlagValue -> Result FlagParserError val
         }
 
 
@@ -1351,6 +1367,8 @@ flagErrorPrettified err =
                     |> PP.color PP.Red
                     |> PP.indent
                 , suffix
+                , PP.words "If it is an argument and not a flag of mine (one for a program this command runs, say), put -- before it: everything after -- is an argument."
+                , PP.empty
                 ]
 
 
@@ -1507,10 +1525,10 @@ toggle flagNameSpec desc (FlagParser { knownFlags, parseFn = previousSteps }) =
                     |> Result.andThen
                         (\next ->
                             when Dict.get key opts is
-                                Just "" ->
+                                Just Bare ->
                                     Ok (next True)
 
-                                Just _ ->
+                                Just (Given _) ->
                                     Err <|
                                         FlagParserFoundValueOnToggle
                                             { knownFlags = flagDescriptions
@@ -1555,14 +1573,14 @@ flag flagNameSpec valueParserFn desc (FlagParser { knownFlags, parseFn = previou
                     |> Result.andThen
                         (\next ->
                             when Dict.get key opts is
-                                Just "" ->
+                                Just Bare ->
                                     Err <|
                                         FlagParserMissingValue
                                             { knownFlags = flagDescriptions
                                             , flagName = key
                                             }
 
-                                Just value ->
+                                Just (Given value) ->
                                     when valueParserFn.fn value is
                                         Just parsedValue ->
                                             Ok (next <| Just parsedValue)
@@ -1629,14 +1647,14 @@ requiredFlag flagNameSpec valueParserFn desc (FlagParser { knownFlags, parseFn =
                     |> Result.andThen
                         (\next ->
                             when Dict.get key opts is
-                                Just "" ->
+                                Just Bare ->
                                     Err <|
                                         FlagParserMissingValue
                                             { knownFlags = flagDescriptions
                                             , flagName = key
                                             }
 
-                                Just value ->
+                                Just (Given value) ->
                                     when valueParserFn.fn value is
                                         Just parsedValue ->
                                             Ok (next parsedValue)
@@ -1668,14 +1686,21 @@ requiredFlag flagNameSpec valueParserFn desc (FlagParser { knownFlags, parseFn =
 {-| For a path, like `/some/path/file.txt`, made by the platform's own
 function from a string: node's `FileSystem.Path.fromPosixString`, or
 `os`'s `Os.Path.fromString`. The package belongs to no platform, so the
-path type is the caller's.
+path type is the caller's. An empty value names no path and is refused
+(`--output=`).
 
     Argparse.Parser.pathParser Path.fromPosixString
 -}
 pathParser : (String -> path) -> ValueParser path
 pathParser fromString =
     { label = "path"
-    , fn = Just << fromString
+    , fn =
+        \input ->
+            if String.isEmpty input then
+                Nothing
+
+            else
+                Just (fromString input)
     , examples =
         [ "folder"
         , "folder/file.md"

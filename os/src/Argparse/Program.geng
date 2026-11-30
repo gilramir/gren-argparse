@@ -162,22 +162,29 @@ applyFailure failure =
                 |> Task.andThen (\_ -> Os.Env.setExitCode value)
 
 
-{-| How to render help and errors for the terminal the program runs in: colour
-only when standard output is a terminal and `NO_COLOR` is not set
-(https://no-color.org), and wrapped to its width
-(`Os.Env.standardOutputTerminal`).
+{-| How to render help and errors for the terminal each is written to: color
+only on a terminal and when `NO_COLOR` is not set (https://no-color.org), and
+wrapped to that terminal's width. Help goes to standard output and errors to
+standard error, and either can be a file or a pipe while the other is a
+terminal (`program --bad 2> errors.log`), so each is asked about on its own
+(`Os.Env.standardOutputTerminal`, `Os.Env.standardErrorTerminal`).
 -}
-renderOptions : Task x { useColor : Bool, maxColumns : Int }
+renderOptions : Task x { out : { useColor : Bool, maxColumns : Int }, err : { useColor : Bool, maxColumns : Int } }
 renderOptions =
-    Task.map2
-        (\terminal envVars ->
-            { useColor =
-                terminal /= Nothing
-                    && not (Dict.member "NO_COLOR" envVars)
-            , maxColumns = maxColumnsFor terminal
-            }
+    Task.map3
+        (\outTerminal errTerminal envVars ->
+            let
+                for terminal =
+                    { useColor =
+                        terminal /= Nothing
+                            && not (Dict.member "NO_COLOR" envVars)
+                    , maxColumns = maxColumnsFor terminal
+                    }
+            in
+            { out = for outTerminal, err = for errTerminal }
         )
         Os.Env.standardOutputTerminal
+        Os.Env.standardErrorTerminal
         Os.Env.getEnvironmentVariables
 
 
@@ -273,7 +280,7 @@ runWithContext env { parser, init, onCommand } =
                         (\options ->
                             let
                                 failWith doc =
-                                    Console.writeErr (renderDoc options doc ++ "\n")
+                                    Console.writeErr (renderDoc options.err doc ++ "\n")
                                         |> Task.andThen (\_ -> Os.Env.setExitCode 1)
                             in
                             when Argparse.Parser.run (env.args) parser is
@@ -292,7 +299,7 @@ runWithContext env { parser, init, onCommand } =
                                     failWith (Argparse.Parser.argumentErrorPrettified err)
 
                                 Argparse.Parser.HelpText doc ->
-                                    Console.write (renderDoc options doc ++ "\n")
+                                    Console.write (renderDoc options.out doc ++ "\n")
 
                                 Argparse.Parser.Success cmd ->
                                     onCommand env context cmd
@@ -410,7 +417,7 @@ runRootWithContext env { name, version, command, init, onCommand } =
                                     env.args
 
                                 failWith doc =
-                                    Console.writeErr (renderDoc options doc ++ "\n")
+                                    Console.writeErr (renderDoc options.err doc ++ "\n")
                                         |> Task.andThen (\_ -> Os.Env.setExitCode 1)
                             in
                             when Array.first args is
@@ -435,7 +442,7 @@ runRootWithContext env { name, version, command, init, onCommand } =
                                                 failWith (Argparse.Parser.argumentErrorPrettified err)
 
                                             Argparse.Parser.HelpText doc ->
-                                                Console.write (renderDoc options doc ++ "\n")
+                                                Console.write (renderDoc options.out doc ++ "\n")
 
                                             Argparse.Parser.Success cmd ->
                                                 onCommand env context cmd

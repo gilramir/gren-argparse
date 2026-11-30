@@ -166,6 +166,12 @@ applyFailure failure =
 only on an interactive terminal and when `NO_COLOR` is not set
 (https://no-color.org), and wrapped to its width. `Terminal.describe` answers
 without a permission, which a package may not mint.
+
+Errors go to standard error, but node's `Terminal` says only whether standard
+output is a terminal, so errors are colored and wrapped as help is: with
+`program --bad 2> errors.log` from a terminal the file gets color codes, and
+with `program --bad | less` the error on the terminal has none. The `os`
+runner asks about each stream.
 -}
 renderOptions : Task x { useColor : Bool, maxColumns : Int }
 renderOptions =

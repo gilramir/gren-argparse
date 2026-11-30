@@ -96,6 +96,16 @@ tests =
                             , PP.text "three"
                             ]
                             |> PP.toString)
+            , test "Colors inside a colored document are stripped too" <| \{} ->
+                PP.color PP.Cyan
+                    (PP.verticalBlock
+                        [ PP.text "a"
+                        , PP.color PP.Red <| PP.text "b"
+                        ]
+                    )
+                    |> PP.stripColor
+                    |> PP.toString
+                    |> Expect.equal "a\nb"
             ]
         , describe "blocks"
             [ test "blocks joins things together" <| \{} ->

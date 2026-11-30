@@ -472,11 +472,25 @@ tests =
                     |> expectBadFlag
                         (Parser.FlagParserMissingValue
                             { knownFlags = Dict.empty, flagName = "output" })
-            , test "Passing a value flag without a set value fails" <| \{} ->
+            , test "Passing a path flag an empty value fails, as a path cannot be empty" <| \{} ->
                 runCommand testCmd [ "make", "--output=" ]
                     |> expectBadFlag
-                        (Parser.FlagParserMissingValue
+                        (Parser.FlagParserInvalidValue
                             { knownFlags = Dict.empty, flagName = "output" })
+            , test "A text flag can be given an empty value with =" <| \{} ->
+                expectParseSuccess textCmd [ "make", "--title=" ] <| \cmd ->
+                    Expect.equal (Just "") cmd.flags.title
+            , test "A text flag can be given an empty value as the next argument" <| \{} ->
+                expectParseSuccess textCmd [ "make", "--title", "" ] <| \cmd ->
+                    Expect.equal (Just "") cmd.flags.title
+            , test "A short text flag can be given an empty value" <| \{} ->
+                expectParseSuccess textCmd [ "make", "-t", "" ] <| \cmd ->
+                    Expect.equal (Just "") cmd.flags.title
+            , test "A toggle given an empty value with = is refused" <| \{} ->
+                runCommand testCmd [ "make", "--debug=" ]
+                    |> expectBadFlag
+                        (Parser.FlagParserFoundValueOnToggle
+                            { knownFlags = Dict.empty, flagName = "debug" })
             , test
                 "Passing a value flag without an equals sign, and without a value, fails" <| \{}
                 ->
@@ -601,6 +615,31 @@ tests =
                     |> expectBadFlag
                         (Parser.FlagParserUnknownFlag
                             { knownFlags = Dict.empty, flagName = "-x" })
+            , test "A flag's name is whole before an = whatever its characters" <| \{} ->
+                runCommand testCmd [ "make", "--📁=x" ]
+                    |> expectBadFlag
+                        (Parser.FlagParserUnknownFlag
+                            { knownFlags = Dict.empty, flagName = "📁" })
+            , test "A lone - is an argument" <| \{} ->
+                expectParseSuccess numbersCmd [ "make", "-" ] <| \cmd ->
+                    Expect.equal [ "-" ] cmd.args
+            , test "A negative number is an argument" <| \{} ->
+                expectParseSuccess numbersCmd [ "make", "-5", "--debug", "-12" ] <| \cmd ->
+                    Expect.equal { args = [ "-5", "-12" ], debug = True } { args = cmd.args, debug = cmd.flags.debug }
+            , test "A negative number is a flag when a short flag starts with a digit" <| \{} ->
+                runCommand (cmdBuilder (Parser.zeroOrMoreArgs (arg Parser.stringParser)) digitFlags) [ "make", "-5" ]
+                    |> expectBadFlag
+                        (Parser.FlagParserUnknownFlag
+                            { knownFlags = Dict.empty, flagName = "-5" })
+            , test "The unknown-flag error says to put -- before an argument" <| \{} ->
+                when runCommand testCmd [ "make", "-p" ] is
+                    Parser.BadFlags err ->
+                        Parser.flagErrorPrettified err
+                            |> PP.toString
+                            |> expectStringContains "put -- before it"
+
+                    _ ->
+                        Expect.fail "Expected an unknown flag"
             , describe "requiredFlag" <|
                 [ test "A present required flag parses to the value directly" <| \{} ->
                     expectParseSuccess requiredCmd
@@ -896,6 +935,28 @@ testFlagsRequired =
 
 requiredCmd =
     cmdBuilder testArgParser testFlagsRequired
+
+
+-- A text flag, with a short alias, for empty values.
+textCmd =
+    cmdBuilder testArgParser
+        (Parser.initFlags (\title -> { title = title })
+            |> Parser.flag (Parser.Both { long = "title", short = "t" }) Parser.stringParser "the title"
+        )
+
+
+-- Arguments that may start with -, beside a toggle.
+numbersCmd =
+    cmdBuilder (Parser.zeroOrMoreArgs (arg Parser.stringParser))
+        (Parser.initFlags (\debug -> { debug = debug })
+            |> Parser.toggle (Parser.Both { long = "debug", short = "d" }) "debug desc"
+        )
+
+
+-- A short flag that is a digit, as in `tail -5`.
+digitFlags =
+    Parser.initFlags (\one -> { one = one })
+        |> Parser.toggle (Parser.ShortOnly "1") "one"
 
 
 cmdBuilder argParser flagParser =

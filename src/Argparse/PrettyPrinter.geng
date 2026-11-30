@@ -262,7 +262,8 @@ stripColor doc =
             doc
 
         Colorized { document = colorizedDocument } ->
-            colorizedDocument
+            -- what it colors can have colors of its own
+            stripColor colorizedDocument
 
         Indented document ->
             Indented <| stripColor document
