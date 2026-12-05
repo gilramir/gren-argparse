@@ -13,10 +13,6 @@ exposed = ["Argparse.Program"]
 
 [dependencies]
 "github.com/gilramir/gren-argparse" = "3.0.0 <= v < 4.0.0"
-"github.com/geng-language/node" = "6.1.0 <= v < 7.0.0"
 
 [sources]
 "github.com/gilramir/gren-argparse" = { path = ".." }
-"github.com/geng-language/node" = { path = "../../../gren-lang/node" }
-"github.com/geng-language/stream" = { path = "../../../../packages/stream" }
-"github.com/geng-language/url" = { path = "../../../../packages/url" }
