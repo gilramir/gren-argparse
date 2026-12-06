@@ -4,11 +4,9 @@ runtime = "node"
 source-directories = ["src"]
 
 [dependencies]
-"github.com/blaix/gren-effectful-tests" = "6.0.0 <= v < 7.0.0"
 "github.com/gilramir/gren-argparse" = "3.0.0 <= v < 4.0.0"
 "github.com/gilramir/gren-argparse/node" = "1.0.0 <= v < 2.0.0"
 
 [sources]
-"github.com/blaix/gren-effectful-tests" = { path = "../../../blaix/gren-effectful-tests" }
 "github.com/gilramir/gren-argparse" = { path = ".." }
 "github.com/gilramir/gren-argparse/node" = { path = "../node" }

@@ -6,7 +6,7 @@ import Task exposing (Task)
 import Test.Argparse.Parser
 import Test.Argparse.PrettyPrinter
 import Test.Argparse.Program
-import Test.Runner.Effectful as Effectful exposing (describe, run, wrap)
+import Test.Runner.Node
 
 
 main : Task Never {}
@@ -14,17 +14,15 @@ main =
     Node.getEnvironment
         |> Task.andThen
             (\env ->
-                ChildProcess.initialize
-                    |> Task.andThen
-                        (\cpPerm ->
-                            run env <|
-                                describe "gilramir/gren-argparse tests"
-                                    -- The pure suites stay plain `Test.Test`; `wrap` lifts them
-                                    -- into the effectful runner alongside the I/O-driven
-                                    -- Argparse.Program suite.
-                                    [ wrap Test.Argparse.Parser.tests
-                                    , wrap Test.Argparse.PrettyPrinter.tests
-                                    , Test.Argparse.Program.tests cpPerm
-                                    ]
-                        )
+                Test.Runner.Node.runWith env
+                    { init = ChildProcess.initialize
+                    , fileSystem = \_ -> Nothing
+                    , globalSetUp = \_ -> Task.succeed {}
+                    , globalTearDown = \_ -> Task.succeed {}
+                    , suites =
+                        \cpPerm ->
+                            Test.Argparse.Parser.suites
+                                ++ Test.Argparse.PrettyPrinter.suites
+                                ++ Test.Argparse.Program.suites cpPerm
+                    }
             )
