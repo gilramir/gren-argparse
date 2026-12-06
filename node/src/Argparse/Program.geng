@@ -88,8 +88,8 @@ message to stderr.
 type Failure
     = ExitFailure
     | ExitMessage String
-    | ExitValue Int
-    | ExitMessageValue { message : String, value : Int }
+    | ExitValue UInt8
+    | ExitMessageValue { message : String, value : UInt8 }
 
 
 {-| The column budget for help and error output: the terminal's own width when
