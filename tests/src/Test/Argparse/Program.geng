@@ -125,7 +125,12 @@ programError run =
             (\failure ->
                 when failure is
                     ChildProcess.ProgramError fields ->
-                        Task.succeed (Ok fields)
+                        when fields.ending is
+                            ChildProcess.ExitedWith code ->
+                                Task.succeed (Ok { exitCode = code, stdout = fields.stdout, stderr = fields.stderr })
+
+                            _ ->
+                                Task.succeed (Err (describeFailure failure))
 
                     ChildProcess.InitError _ ->
                         Task.succeed (Err (describeFailure failure))
@@ -144,8 +149,8 @@ programError run =
 describeFailure : ChildProcess.FailedRun -> String
 describeFailure failure =
     when failure is
-        ChildProcess.ProgramError { exitCode } ->
-            "it exited " ++ String.fromInt exitCode
+        ChildProcess.ProgramError { ending } ->
+            "it " ++ ChildProcess.describeEnding ending
 
         ChildProcess.InitError { program, errorCode } ->
             "Could not launch the example program '" ++ program ++ "': " ++ errorCode
